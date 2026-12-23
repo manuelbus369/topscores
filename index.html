@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#101614">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Topscores">
+<title>Topscores</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icoon-180.png">
+<link rel="icon" href="icoon-180.png">
+<style>
+:root {
+  --grond: #f1f4f3; --vlak: #fff; --inkt: #14201c; --zacht: #54625d; --lijn: #d8dfdc;
+  --aan: #0b6b50; --aan-vlak: #e3f1ec; --led-uit: #26302c; --kast: #101614;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --grond: #0e1412; --vlak: #18201d; --inkt: #e8eeeb; --zacht: #9daba5; --lijn: #2b3632; --aan: #5fd0a8; --aan-vlak: #17322a; }
+}
+* { box-sizing: border-box; margin: 0; }
+html { background: var(--grond); -webkit-text-size-adjust: 100%; }
+body { color: var(--inkt); font: 400 1rem/1.5 "Avenir Next", "Nunito Sans", "Segoe UI", sans-serif; min-height: 100vh; padding-bottom: calc(2rem + env(safe-area-inset-bottom)); }
+/* De kast loopt door tot achter de statusbalk van de iPhone. */
+header { background: var(--kast); color: #e8eeeb; padding: calc(1.25rem + env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) 1.5rem max(1.25rem, env(safe-area-inset-left)); }
+.midden { max-width: 40rem; margin: 0 auto; }
+h1 { font-size: 1.5rem; line-height: 1.2; font-weight: 700; letter-spacing: -.015em; }
+#kronen { list-style: none; padding: 0; margin-top: 1.25rem; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; text-align: center; }
+#kronen svg { width: 100%; max-width: 5.5rem; }
+#kronen strong { display: block; font-size: 1.5rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+#kronen span { font-size: .8125rem; color: #9daba5; }
+main { padding: 1.25rem max(1rem, env(safe-area-inset-right)) 0 max(1rem, env(safe-area-inset-left)); }
+.kaart { background: var(--vlak); border: 1px solid var(--lijn); border-radius: .75rem; overflow: hidden; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+th, td { padding: .625rem .125rem; text-align: center; border-top: 1px solid var(--lijn); }
+thead th { border-top: 0; font-weight: 700; }
+th:first-child { width: 40%; text-align: left; padding-left: .875rem; }
+tbody th { font-weight: 600; font-size: .9375rem; line-height: 1.3; overflow-wrap: anywhere; }
+th small { display: block; color: var(--zacht); font-size: .8125rem; font-weight: 400; }
+td { color: var(--zacht); font-size: .9375rem; }
+td.beste { color: var(--aan); background: var(--aan-vlak); font-weight: 700; }
+#stand { margin: 1rem .25rem 0; color: var(--zacht); font-size: .875rem; }
+.leeg { padding: 1.25rem 1rem; color: var(--zacht); }
+.alleen-voorlezen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+</head>
+<body>
+<header><div class="midden">
+  <h1>Topscores</h1>
+  <ul id="kronen" aria-label="In hoeveel spelletjes iemand eerste staat"></ul>
+</div></header>
+<main><div class="midden">
+  <div class="kaart" id="scores"><p class="leeg">Scores ophalen</p></div>
+  <p id="stand" role="status"></p>
+</div></main>
+<script>
+const $ = id => document.getElementById(id);
+const BEWAARD = "topscores";
+let vorig = "", stand = null;
+
+function el(naam, klas, ...inhoud) { const e = document.createElement(naam); if (klas) e.className = klas; e.append(...inhoud); return e; }
+
+// De letter zoals hij op de Sense HAT staat, led voor led.
+function leds(rijen) {
+  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg");
+  s.setAttribute("viewBox", "0 0 6 6"); s.setAttribute("aria-hidden", "true");
+  rijen.forEach((rij, y) => rij.forEach((kleur, x) => {
+    const r = document.createElementNS(ns, "rect");
+    for (const [k, v] of Object.entries({ x: x + .08, y: y + .08, width: .84, height: .84, rx: .2 })) r.setAttribute(k, v);
+    r.style.fill = kleur || "var(--led-uit)";
+    s.append(r);
+  }));
+  return s;
+}
+
+function toon(tekst) {
+  if (tekst === vorig) return;
+  const d = JSON.parse(tekst);
+  // De spelers houden een vaste plek, dan vind je jezelf altijd terug.
+  const wie = [...d.spelers].sort((a, b) => a.naam.localeCompare(b.naam));
+  const kronen = wie.map(s => el("li", "", leds(s.letter), el("span", "alleen-voorlezen", s.naam), el("strong", "", s.kronen), el("span", "", "keer eerste")));
+  const kop = el("tr", "", el("th", "", el("span", "alleen-voorlezen", "Spel")), ...wie.map(s => el("th", "", s.naam)));
+  for (const th of kop.children) th.scope = "col";
+  const rijen = d.spellen.map(s => {
+    const naam = el("th", "", s.titel, el("small", "", s.eenheid)); naam.scope = "row";
+    return el("tr", "", naam, ...wie.map(w => {
+      const plek = s.stand.findIndex(p => p.naam === w.naam);
+      return el("td", plek === 0 ? "beste" : "", plek < 0 ? "–" : s.stand[plek].getal);
+    }));
+  });
+  $("kronen").replaceChildren(...kronen);
+  $("scores").replaceChildren(rijen.length ? el("table", "", el("thead", "", kop), el("tbody", "", ...rijen)) : el("p", "leeg", "Nog geen scores. Speel een spelletje en je staat hier."));
+  vorig = tekst; stand = d.tijd;
+}
+
+function meld(online) {
+  if (!stand) {
+    if (!online) $("scores").replaceChildren(el("p", "leeg", "Geen internet. Open de app één keer met internet, daarna werkt hij ook zonder."));
+    return;
+  }
+  const t = new Date(stand * 1000).toLocaleString("nl-NL", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  $("stand").textContent = `Laatste verandering: ${t}.` + (online ? "" : " Geen verbinding, dit is de bewaarde stand.");
+}
+
+async function haal() {
+  let online = false;
+  try {
+    const r = await fetch("scores.json", { cache: "no-store" });
+    if (!r.ok) throw 0;
+    const tekst = await r.text();
+    toon(tekst); online = true;
+    localStorage.setItem(BEWAARD, tekst);
+  } catch { /* dan blijft de bewaarde stand staan */ }
+  meld(online);
+}
+
+try { const oud = localStorage.getItem(BEWAARD); if (oud) { toon(oud); meld(true); } } catch { /* nog niets bewaard */ }
+haal();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) haal(); });
+addEventListener("online", haal);
+setInterval(() => { if (!document.hidden) haal(); }, 60000);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
